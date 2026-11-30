@@ -1,13 +1,12 @@
-import fs from "node:fs";
 import path from "node:path";
 import { createClient, type Client as LibsqlClient, type InValue } from "@libsql/client/web";
+import networkIndexData from "./network-index.json";
 import type {
   ConfidenceSource,
   EmpiricalMeasurementInput,
   LineId,
   LineLiveState,
   LiveSystemSnapshot,
-  NetworkStaticBundle,
   OperationalRegime,
   SegmentRuntimeTiming,
 } from "@/types/metro";
@@ -18,13 +17,24 @@ import {
 } from "@/lib/time-bands";
 import { pollOfficialMetroStatus } from "./official-status-poller";
 
-const DB_PATH = path.join(process.cwd(), "data", "scancdmx.sqlite");
-const STATIC_JSON_PATH = path.join(
-  process.cwd(),
-  "public",
-  "data",
-  "network-static.json"
-);
+interface SlimNetworkIndex {
+  lines: Array<{
+    id: LineId;
+    directions: Record<
+      "0" | "1",
+      {
+        stations: Array<{ stationId: string; name: string }>;
+        segments: Array<{
+          id: string;
+          lengthM: number;
+          minCurveRadiusM: number;
+        }>;
+      }
+    >;
+  }>;
+}
+
+const SLIM_NETWORK = networkIndexData as unknown as SlimNetworkIndex;
 
 interface AsyncDbAdapter {
   all<T = Record<string, unknown>>(sql: string, args?: InValue[]): Promise<T[]>;
@@ -39,8 +49,6 @@ declare global {
   // eslint-disable-next-line no-var
   var __scancdmxAdapter: AsyncDbAdapter | undefined;
   // eslint-disable-next-line no-var
-  var __scancdmxNetwork: NetworkStaticBundle | undefined;
-  // eslint-disable-next-line no-var
   var __scancdmxL9Healed: boolean | undefined;
 }
 
@@ -51,7 +59,7 @@ async function getDbAdapter(): Promise<AsyncDbAdapter> {
 
   const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
   if (tursoUrl) {
-    // Cloud mode (Vercel + Turso $0 free tier over HTTPS)
+    // Cloud mode (Cloudflare Workers / Netlify / Vercel + Turso $0 free tier over HTTPS)
     const client: LibsqlClient = createClient({
       url: tursoUrl.replace(/^libsql:\/\//i, "https://"),
       authToken: process.env.TURSO_AUTH_TOKEN?.trim(),
@@ -74,10 +82,14 @@ async function getDbAdapter(): Promise<AsyncDbAdapter> {
     return globalThis.__scancdmxAdapter;
   }
 
-  // Local mode (Node 22 native node:sqlite on data/scancdmx.sqlite)
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
-  const sqlite = new DatabaseSync(DB_PATH);
+  // Local PC mode (Node 22 native node:sqlite on data/scancdmx.sqlite).
+  // Indirect module name prevents Cloudflare Workers / esbuild from bundling node:sqlite!
+  const dbPath = path.join(process.cwd(), "data", "scancdmx.sqlite");
+  const modName = ["node", "sqlite"].join(":");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const dynamicImport = new Function("m", "return import(m)") as (m: string) => Promise<any>;
+  const { DatabaseSync } = await dynamicImport(modName);
+  const sqlite = new DatabaseSync(dbPath);
   sqlite.exec("PRAGMA journal_mode = WAL;");
 
   globalThis.__scancdmxAdapter = {
@@ -94,12 +106,8 @@ async function getDbAdapter(): Promise<AsyncDbAdapter> {
   return globalThis.__scancdmxAdapter;
 }
 
-export function getStaticNetworkServer(): NetworkStaticBundle {
-  if (!globalThis.__scancdmxNetwork) {
-    const raw = fs.readFileSync(STATIC_JSON_PATH, "utf8");
-    globalThis.__scancdmxNetwork = JSON.parse(raw) as NetworkStaticBundle;
-  }
-  return globalThis.__scancdmxNetwork;
+export function getStaticNetworkServer(): SlimNetworkIndex {
+  return SLIM_NETWORK;
 }
 
 function sanitizeObserverTag(raw?: string): string {

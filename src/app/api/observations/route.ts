@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 function extractAnonymizedVoterHash(req: NextRequest): string {
   const rawIp =
+    req.headers.get("cf-connecting-ip") ||
     req.headers.get("x-nf-client-connection-ip") ||
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("x-real-ip") ||
