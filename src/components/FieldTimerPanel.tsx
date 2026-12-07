@@ -11,8 +11,8 @@ import {
   Download,
   ExternalLink,
   Play,
-  Radio,
   RefreshCw,
+  RotateCcw,
   Square,
   Sun,
   Timer,
@@ -87,7 +87,6 @@ export default function FieldTimerPanel({
   const [recentObs, setRecentObs] = useState<RecentObsRow[]>([]);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [subTab, setSubTab] = useState<"crono" | "tabla">("crono");
-  const [sightingBtnState, setSightingBtnState] = useState<"idle" | "sending" | "done">("idle");
 
   const selectedLine = useMemo(
     () =>
@@ -291,35 +290,14 @@ export default function FieldTimerPanel({
     refreshHistoryAndQueue();
   };
 
-  const handlePhaseSightingOnly = async () => {
-    if (!currentOriginStation || sightingBtnState === "sending") return;
-    vibrate(35);
-    setSightingBtnState("sending");
-    if (onFlyToStation) {
-      onFlyToStation(currentOriginStation.lon, currentOriginStation.lat);
-    }
-    const r = await submitOrQueueMeasurements([
-      {
-        type: "platform_sighting",
-        lineId: selectedLine.id,
-        directionId,
-        stationId: currentOriginStation.stationId,
-        observedAtMs: Date.now(),
-        weather,
-        observerTag: cleanTag,
-      },
-    ]);
-    setQueuedCount(r.queuedCount);
-    setSightingBtnState("done");
-    window.setTimeout(() => setSightingBtnState("idle"), 4500);
+  const handleCancelTimer = () => {
+    vibrate(25);
+    setTimerPhase("IDLE");
+    setElapsedSec(0);
     setStatusBanner({
-      kind: "ok",
-      text: r.synced
-        ? `¡Listo! Se sincronizó un tren en el mapa saliendo de ${currentOriginStation.name} → ${dirTrack.headsign} (activo por 30 min).`
-        : `Reporte de salida guardado en cola offline.`,
+      kind: "warn",
+      text: "Cronómetro reiniciado (no se guardó el tramo en curso).",
     });
-    if (r.synced) onDataUpdated();
-    refreshHistoryAndQueue();
   };
 
   const handleManualSave = async (e: React.FormEvent) => {
@@ -580,18 +558,61 @@ export default function FieldTimerPanel({
               </div>
             )}
 
-            <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-black/50 py-3">
-              <span className="text-[10px] uppercase tracking-wider text-zinc-400">
-                {timerPhase === "IDLE"
-                  ? "Listo en estación"
-                  : timerPhase === "RUNNING_SEGMENT"
-                  ? "En túnel — viajando a siguiente estación"
-                  : "Detenido en andén — midiendo parada"}
+            {/* Color-coded Stopwatch Display: GREEN = Moving in tunnel, AMBER = Waiting at platform, DARK = Idle */}
+            <div
+              className={`relative flex flex-col items-center justify-center rounded-xl border-2 py-3.5 transition-colors duration-300 ${
+                timerPhase === "RUNNING_SEGMENT"
+                  ? "border-emerald-400 bg-emerald-950/65 shadow-[0_0_20px_rgba(16,185,129,0.2)]"
+                  : timerPhase === "DWELLING_STATION"
+                  ? "border-amber-400 bg-amber-950/60 shadow-[0_0_20px_rgba(245,158,11,0.18)]"
+                  : "border-white/10 bg-black/50"
+              }`}
+            >
+              {timerPhase !== "IDLE" && (
+                <button
+                  type="button"
+                  onClick={handleCancelTimer}
+                  title="Cancelar y descartar este tramo"
+                  className="absolute top-2 right-2 flex items-center gap-1 rounded-md bg-black/40 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:bg-black/70 hover:text-white"
+                >
+                  <RotateCcw className="h-3 w-3" /> Cancelar
+                </button>
+              )}
+
+              <span
+                className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${
+                  timerPhase === "RUNNING_SEGMENT"
+                    ? "text-emerald-300"
+                    : timerPhase === "DWELLING_STATION"
+                    ? "text-amber-300"
+                    : "text-zinc-400"
+                }`}
+              >
+                {timerPhase === "RUNNING_SEGMENT" ? (
+                  <>
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                    EN MOVIMIENTO → {currentSegment?.toName}
+                  </>
+                ) : timerPhase === "DWELLING_STATION" ? (
+                  <>
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
+                    ESPERANDO EN ANDÉN ({currentOriginStation?.name})
+                  </>
+                ) : (
+                  `LISTO EN ${currentOriginStation?.name ?? "ESTACIÓN"}`
+                )}
               </span>
               <div className="mt-0.5 font-mono text-3xl font-bold tracking-tight text-white">
                 {elapsedSec.toFixed(1)}
-                <span className="ml-1 text-sm font-normal text-zinc-400">s</span>
+                <span className="ml-1 text-sm font-normal text-zinc-300">s</span>
               </div>
+              <span className="mt-0.5 text-[10px] text-zinc-300/80">
+                {timerPhase === "RUNNING_SEGMENT"
+                  ? "Toca Llegada cuando el tren frene por completo"
+                  : timerPhase === "DWELLING_STATION"
+                  ? "Puertas abiertas — toca Salida cuando vuelva a arrancar"
+                  : "Toca Salida justo cuando cierren puertas y arranque"}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -602,11 +623,15 @@ export default function FieldTimerPanel({
                 className={`flex flex-col items-center justify-center gap-1 rounded-xl px-3 py-3 font-semibold transition ${
                   timerPhase === "RUNNING_SEGMENT"
                     ? "cursor-not-allowed bg-zinc-800/50 text-zinc-600"
-                    : "bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 active:scale-[0.98]"
+                    : "bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/25 hover:bg-emerald-400 active:scale-[0.98]"
                 }`}
               >
                 <Play className="h-4 w-4 fill-current" />
-                <span>Salida / Arranque</span>
+                <span>
+                  {timerPhase === "DWELLING_STATION"
+                    ? "Arrancó de nuevo"
+                    : "Salida / Arranque"}
+                </span>
                 <span className="text-[10px] font-normal opacity-80">
                   Cierre de puertas
                 </span>
@@ -625,37 +650,10 @@ export default function FieldTimerPanel({
                 <Square className="h-4 w-4 fill-current" />
                 <span>Llegada a Andén</span>
                 <span className="text-[10px] font-normal opacity-80">
-                  Guarda y avanza tramo
+                  Guarda y pasa a espera
                 </span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handlePhaseSightingOnly}
-              disabled={sightingBtnState === "sending"}
-              className={`flex w-full items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-semibold transition ${
-                sightingBtnState === "done"
-                  ? "border-emerald-400/60 bg-emerald-500/25 text-emerald-200"
-                  : sightingBtnState === "sending"
-                  ? "border-white/10 bg-zinc-800 text-zinc-400"
-                  : "border-sky-400/30 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 active:scale-[0.99]"
-              }`}
-            >
-              {sightingBtnState === "done" ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <span>¡Tren sincronizado saliendo de {currentOriginStation?.name}!</span>
-                </>
-              ) : sightingBtnState === "sending" ? (
-                <span>Sincronizando tren en el mapa...</span>
-              ) : (
-                <>
-                  <Radio className="h-3.5 w-3.5 shrink-0" />
-                  <span>Reportar: acaba de salir un tren de {currentOriginStation?.name}</span>
-                </>
-              )}
-            </button>
 
             <form onSubmit={handleManualSave} className="flex gap-1.5 pt-1">
               <input
@@ -760,6 +758,10 @@ export default function FieldTimerPanel({
                       ) : o.obs_type === "accuracy_confirm" ? (
                         <span className="text-emerald-300">
                           A tiempo ({o.observer_tag})
+                        </span>
+                      ) : o.obs_type === "in_transit_late" ? (
+                        <span className="text-amber-300">
+                          Aún en tránsito ({o.observer_tag})
                         </span>
                       ) : o.obs_type === "crowd_delay_minor" ? (
                         <span className="text-amber-300">

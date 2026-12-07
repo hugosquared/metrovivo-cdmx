@@ -174,6 +174,7 @@ export interface EmpiricalMeasurementInput {
     | "station_dwell"
     | "platform_sighting"
     | "accuracy_confirm"
+    | "in_transit_late"
     | "crowd_delay_minor"
     | "crowd_delay_major";
   lineId: LineId;

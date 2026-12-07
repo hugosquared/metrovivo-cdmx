@@ -765,6 +765,7 @@ export async function recordEmpiricalMeasurements(
       processed++;
     } else if (
       (item.type === "accuracy_confirm" ||
+        item.type === "in_transit_late" ||
         item.type === "crowd_delay_minor" ||
         item.type === "crowd_delay_major") &&
       item.stationId
@@ -778,7 +779,7 @@ export async function recordEmpiricalMeasurements(
         DELETE FROM empirical_observations
         WHERE line_id = ?
           AND notes = ?
-          AND obs_type IN ('accuracy_confirm', 'crowd_delay_minor', 'crowd_delay_major')
+          AND obs_type IN ('accuracy_confirm', 'in_transit_late', 'crowd_delay_minor', 'crowd_delay_major')
           AND recorded_at >= ?
       `,
         [item.lineId, voterKey, dedupWindowIso]
@@ -789,6 +790,8 @@ export async function recordEmpiricalMeasurements(
           ? 0
           : item.type === "crowd_delay_major"
           ? 900
+          : item.type === "in_transit_late"
+          ? 60
           : 240;
 
       await db.run(

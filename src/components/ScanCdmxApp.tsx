@@ -336,12 +336,13 @@ export default function ScanCdmxApp() {
     stationId: string,
     stationName: string,
     predEta: number | undefined,
-    choice: "on_time" | "departed_now" | "delay_major",
+    choice: "on_time" | "departed_now" | "in_transit_late" | "delay_major",
     setFeedbackFn: (msg: string | null) => void
   ) => {
     const msgMap = {
-      on_time: "✓ ¡Registrado! Confirmaste que salió a tiempo.",
+      on_time: `✓ ¡Registrado! Confirmaste llegada a tiempo en ${stationName}.`,
       departed_now: `✓ ¡Registrado! Se marcó el tren saliendo de ${stationName}.`,
+      in_transit_late: `✓ ¡Registrado! Aún en tránsito hacia ${stationName}.`,
       delay_major: `✓ ¡Registrado! Reporte de demora (+15 min) en Línea ${lineId}.`,
     };
 
@@ -357,6 +358,7 @@ export default function ScanCdmxApp() {
     const typeMap = {
       on_time: "accuracy_confirm" as const,
       departed_now: "platform_sighting" as const,
+      in_transit_late: "in_transit_late" as const,
       delay_major: "crowd_delay_major" as const,
     };
 
@@ -396,7 +398,7 @@ export default function ScanCdmxApp() {
   };
 
   const handleTrainQuickPoll = (
-    choice: "on_time" | "departed_now" | "delay_major"
+    choice: "on_time" | "in_transit_late" | "delay_major"
   ) => {
     if (!selectedTrain || !network) return;
     const ln = network.lines.find((l) => l.id === selectedTrain.lineId);
@@ -1161,19 +1163,19 @@ export default function ScanCdmxApp() {
             </button>
           </div>
 
-          {/* Smart Contextual Poll on Train Card: auto-opens when train arrives at platform (DWELLING), or expandable anytime! */}
+          {/* Onboard Wagon Verification: dedicated strictly to passengers INSIDE the train */}
           {selectedTrain.state === "DWELLING" || showTrainPollManual ? (
             <div className="mt-2.5 border-t border-white/10 pt-2.5">
               <div className="mb-1.5 flex items-center justify-between text-[10px]">
                 <span className="font-semibold text-sky-300">
                   {selectedTrain.state === "DWELLING"
-                    ? `En ${selectedTrain.currentOrPrevStationName}: ¿va a tiempo?`
-                    : `¿Cómo va este tren hacia ${selectedTrain.headsign}?`}
+                    ? `¿Estás en el vagón? El mapa marca llegada a ${selectedTrain.currentOrPrevStationName}:`
+                    : `¿Estás en el vagón rumbo a ${selectedTrain.headsign}?`}
                 </span>
                 {selectedTrain.state !== "DWELLING" && (
                   <button
                     onClick={() => setShowTrainPollManual(false)}
-                    className="text-zinc-500 hover:text-zinc-300"
+                    className="ml-2 shrink-0 text-zinc-500 hover:text-zinc-300"
                   >
                     Ocultar
                   </button>
@@ -1185,21 +1187,21 @@ export default function ScanCdmxApp() {
                   className="flex flex-col items-start rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1.5 text-left hover:bg-emerald-500/25 active:scale-[0.98]"
                 >
                   <span className="text-[10px] font-bold text-emerald-200">
-                    👍 Salió a tiempo
+                    ✅ Llegué a tiempo
                   </span>
                   <span className="text-[9px] text-emerald-300/80">
-                    Coincide con el mapa
+                    Ya estoy en la estación
                   </span>
                 </button>
                 <button
-                  onClick={() => handleTrainQuickPoll("departed_now")}
-                  className="flex flex-col items-start rounded-lg border border-sky-400/30 bg-sky-500/15 px-2.5 py-1.5 text-left hover:bg-sky-500/25 active:scale-[0.98]"
+                  onClick={() => handleTrainQuickPoll("in_transit_late")}
+                  className="flex flex-col items-start rounded-lg border border-amber-400/30 bg-amber-500/15 px-2.5 py-1.5 text-left hover:bg-amber-500/25 active:scale-[0.98]"
                 >
-                  <span className="text-[10px] font-bold text-sky-200">
-                    ⏱ Acaba de irse
+                  <span className="text-[10px] font-bold text-amber-200">
+                    ⏳ Sigo en tránsito
                   </span>
-                  <span className="text-[9px] text-sky-300/80">
-                    No alcancé a subir
+                  <span className="text-[9px] text-amber-300/80">
+                    Aún no llego ahí
                   </span>
                 </button>
                 <button
@@ -1207,10 +1209,10 @@ export default function ScanCdmxApp() {
                   className="col-span-2 flex items-center justify-between rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-1.5 text-left hover:bg-red-500/25 active:scale-[0.98]"
                 >
                   <span className="text-[10px] font-bold text-red-200">
-                    🔴 Demora excesiva
+                    🔴 Detenido en túnel (+15 min)
                   </span>
                   <span className="text-[9px] text-red-300/80">
-                    Detenido +15 min
+                    Reportar demora fuerte
                   </span>
                 </button>
               </div>
@@ -1226,7 +1228,7 @@ export default function ScanCdmxApp() {
               onClick={() => setShowTrainPollManual(true)}
               className="mt-2 w-full rounded-lg border border-white/10 bg-zinc-900/70 py-1.5 text-[10px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white"
             >
-              ¿Vas en este tren? Reportar puntualidad o retraso
+              ¿Estás en el vagón? Confirmar llegada o tránsito
             </button>
           )}
         </div>
@@ -1338,10 +1340,10 @@ export default function ScanCdmxApp() {
                 className="flex flex-col items-start rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1.5 text-left hover:bg-emerald-500/25 active:scale-[0.98]"
               >
                 <span className="text-[11px] font-bold text-emerald-200">
-                  👍 Salió a tiempo
+                  ✅ Llegó a tiempo
                 </span>
                 <span className="text-[9px] leading-tight text-emerald-300/80">
-                  Coincide con el mapa
+                  Coincidió con el contador
                 </span>
               </button>
               <button
@@ -1349,10 +1351,10 @@ export default function ScanCdmxApp() {
                 className="flex flex-col items-start rounded-lg border border-sky-400/30 bg-sky-500/15 px-2.5 py-1.5 text-left hover:bg-sky-500/25 active:scale-[0.98]"
               >
                 <span className="text-[11px] font-bold text-sky-200">
-                  ⏱ Acaba de irse
+                  🏃 Se me acaba de ir
                 </span>
                 <span className="text-[9px] leading-tight text-sky-300/80">
-                  No alcancé a subir
+                  Apenas cerró puertas
                 </span>
               </button>
               <button
@@ -1360,10 +1362,10 @@ export default function ScanCdmxApp() {
                 className="col-span-2 flex items-center justify-between rounded-lg border border-red-400/30 bg-red-500/15 px-2.5 py-2 text-left hover:bg-red-500/25 active:scale-[0.98]"
               >
                 <span className="text-[11px] font-bold text-red-200">
-                  🔴 Demora excesiva
+                  🔴 Lleva +15 min sin pasar
                 </span>
                 <span className="text-[9px] leading-tight text-red-300/85">
-                  Detenido +15 min
+                  Reportar andén detenido
                 </span>
               </button>
             </div>
